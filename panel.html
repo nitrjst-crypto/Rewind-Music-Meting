@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>REWIND · 本地音乐</title><link rel="stylesheet" href="panel.css"><script src="panel.js" defer></script></head>
+<body><main>
+<header><div><div class="brand"><i></i>REWIND</div><h1>本地音乐</h1></div><button id="refresh" aria-label="重新检测服务">检测连接</button></header>
+<div class="status"><span id="health" role="status">正在连接酒馆…</span><span id="device"></span></div>
+<div id="notice" role="status" aria-live="polite"></div>
+<section id="trouble" hidden><h2>重新配置</h2><p>原来的密钥或配置不可读。重置会删除本插件的登录信息和偏好，不影响角色卡和曲库。</p><button class="danger" id="recover">重置本地配置</button></section>
+<div id="desk" hidden>
+<section>
+<h2>播放路线</h2>
+<div class="pref"><label>音源<select id="mode"><option value="local">仅用本地服务</option><option value="fallback">本地优先，故障时用公共源</option><option value="public">只使用原卡公共源</option></select></label><label>音质上限<select id="quality"><option value="320">320 kbps</option><option value="128">128 kbps</option></select></label></div>
+<p id="hint"></p><button class="primary wide" id="apply">保存播放偏好</button>
+</section>
+<section><h2>音乐账号 <small>可选</small></h2>
+<p id="trust">游客也能查歌。只在你自己管理的酒馆里授权，登录信息保存在运行酒馆的设备上。请勿粘贴密码或完整浏览器 Cookie。</p>
+<div id="accounts"></div>
+</section>
+<section id="lab"><h2>查歌与试听</h2>
+<button id="line" class="wide">测试本机出声 · 5 秒</button>
+<p id="lineState" role="status">使用内置曲《街角放映机》，不访问音乐平台。</p>
+<p>用本地服务直接测试。先选平台，再输入歌名、单曲或歌单编号，也可粘贴标准分享链接。</p>
+<form id="search">
+<div class="pref"><select aria-label="平台" id="provider"><option value="netease">网易云音乐</option><option value="tencent">QQ 音乐</option></select><select aria-label="查询类型" id="type"><option value="search">歌名 / 艺人</option><option value="details">单曲编号</option><option value="playlist">歌单编号</option></select></div>
+<div class="line"><input type="search" id="keyword" maxlength="500" placeholder="歌名、编号或分享链接" aria-label="查找歌曲" autocomplete="off" required><button id="lookup" class="primary">查找</button></div></form>
+<div class="line"><button id="mine">读取我的歌单</button><button id="import" hidden>全部加入曲库</button></div>
+<p id="result" role="status"></p><audio id="sample" controls preload="none" hidden></audio><div id="results"></div>
+</section>
+<details><summary>连接信息与管理</summary>
+<p id="info"></p><p>音乐账号仅供本地接口使用。其他获准在同一酒馆账号下运行的脚本也能调用这些接口。清除本地凭据不会撤销平台会话，如有需要请在平台退出。</p>
+<button id="reset" class="danger">清除全部凭据并重置偏好</button></details>
+</div><footer>REWIND &nbsp; / &nbsp; LOCAL MUSIC &nbsp; 1.0</footer>
+</main></body></html>

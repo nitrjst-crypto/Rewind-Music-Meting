@@ -1,3 +1,4 @@
+import {scan,cancelLogin} from './login.mjs';
 import {fileURLToPath} from 'node:url';
 import {readFile} from 'node:fs/promises';
 import {Readable} from 'node:stream';
@@ -6,7 +7,7 @@ import {service,queryInput,validateProvider,sessionInput,fail} from './service.m
 import {identity,load,change} from './vault.mjs';
 export const info={id:'rewind-music',name:'REWIND · 本地音乐',description:'按酒馆用户隔离的网易云和 QQ 音乐服务'};
 const counters=new Map(),inFlight=new Map();
-const plugin='rewind-music',version='1.0.0';
+const plugin='rewind-music',version='1.2.0';
 
 function access(req){
   const host=req.get('host');
@@ -35,7 +36,7 @@ function route(fn){
     }
   };
 }
-function start(u,res){
+function start(u,res,timeout=11000){
   const now=Date.now();
   let meter=counters.get(u.dir);
   if(!meter||meter.until<=now){
@@ -46,7 +47,7 @@ function start(u,res){
   if(++meter.total>100||jobs.size>=8)fail('LIMIT',429);
   const ac=new AbortController();
   jobs.add(ac);inFlight.set(u.dir,jobs);
-  const timer=setTimeout(()=>ac.abort(),11000);
+  const timer=setTimeout(()=>ac.abort(),timeout);
   const stop=()=>ac.abort();
   res.once('close',stop);
   return {ac,connected(){clearTimeout(timer)},finish(){clearTimeout(timer);res.removeListener('close',stop);jobs.delete(ac);if(!jobs.size)inFlight.delete(u.dir)}};
@@ -54,7 +55,7 @@ function start(u,res){
 function cancel(u){for(const c of inFlight.get(u.dir)||[])c.abort()}
 async function run(ctx,q,play=false){
   const {u,res,req,secure}=ctx;
-  const {ac,connected,finish}=start(u,res);
+  const {ac,connected,finish}=start(u,res,q.type==='mine'?25000:11000);
   try{
     const p=await load(u);
     if(p[q.p]&&!secure)fail('UNSAFE',403);
@@ -87,7 +88,7 @@ export async function init(router){
   for(const file of ['panel.html','panel.css','panel.js']){
     const data=await readFile(new URL(file,import.meta.url));
     router.get('/'+(file==='panel.html'?'panel':file),route(({res})=>{
-      res.set({'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'",'X-Frame-Options':'SAMEORIGIN'});
+      res.set({'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'self'; connect-src 'self'; media-src 'self'; img-src data:; base-uri 'none'; form-action 'none'",'X-Frame-Options':'SAMEORIGIN'});
       res.type(file.split('.')[1]).send(data);
     }));
   }
@@ -101,6 +102,7 @@ export async function init(router){
     if(action==='save'||action==='clear')validateProvider(server);
     if(action==='preferences'&&(![128,320].includes(quality)||!['local','fallback','public'].includes(mode)))fail('PREFERENCES');
     const value=action==='save'?sessionInput(server,credential):'';
+    if(action!=='preferences')cancelLogin(u,action==='reset'?undefined:server);
     const p=await change(u,action==='reset'?null:cfg=>{
       if(action==='preferences')Object.assign(cfg,{quality,mode});
       if(action==='save')cfg[server]=value;
@@ -109,9 +111,39 @@ export async function init(router){
     cancel(u);
     res.json(state(req,p,secure));
   }));
+  router.post('/scan',route(async({u,req,res,secure})=>{
+    if(!secure)fail('UNSAFE',403);
+    if(req.body?.action==='cancel'){
+      if(typeof req.body.id!=='string'||!req.body.id)fail('ACTION');
+      cancelLogin(u,validateProvider(req.body.server),req.body.id);
+      return res.json({state:'canceled'});
+    }
+    const {ac,finish}=start(u,res,24000);
+    try{
+      const out=await scan(u,req.body||{},ac.signal);
+      if(out.state==='verified')cancel(u);
+      res.json(out);
+    }finally{finish()}
+  }));
   for(const type of ['check','mine'])router.post('/'+type,route(ctx=>{
     if(!ctx.secure)fail('UNSAFE',403);
     return run(ctx,{p:validateProvider(ctx.req.body?.server),type});
+  }));
+  router.post('/mine/import',route(async({u,req,res,secure})=>{
+    if(!secure)fail('UNSAFE',403);
+    const q=queryInput({server:req.body?.server,type:'playlist',id:req.body?.id,limit:200});
+    const {ac,finish}=start(u,res,30000);
+    try{
+      const cfg=await load(u);
+      const lists=await service({p:q.p,type:'mine'},cfg,ac.signal);
+      if(!lists.some(row=>row.id===q.id))fail('NO_LIST',404);
+      const rows=await service(q,cfg,ac.signal);
+      if(ac.signal.aborted||(await load(u))[q.p]!==cfg[q.p])fail('UNVERIFIED',409);
+      res.json(rows);
+    }catch(e){
+      if(e.issue)throw e;
+      fail(ac.signal.aborted?'TIMEOUT':'UPSTREAM',502);
+    }finally{finish()}
   }));
   router.get('/music',route(ctx=>run(ctx,queryInput(ctx.req.query))));
   for(const type of ['search','url','song','lyric','picture','playlist','play']){
@@ -120,5 +152,5 @@ export async function init(router){
 }
 export async function exit(){
   for(const jobs of inFlight.values())for(const c of jobs)c.abort();
-  counters.clear();
+  cancelLogin();counters.clear();
 }

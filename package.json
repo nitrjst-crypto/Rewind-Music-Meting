@@ -1,6 +1,6 @@
 {
  "name":"rewind-music",
- "version":"1.0.0",
+ "version":"1.2.0",
  "description":"REWIND 本地音乐 · 网易云与 QQ 音乐 · 无外置服务",
  "main":"index.mjs",
  "type":"module",

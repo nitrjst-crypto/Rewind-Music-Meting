@@ -127,15 +127,43 @@ export async function service({p,type,id,limit},prefs={},signal,transport=fetch)
       if(!Array.isArray(lists))fail('FORMAT',502);
       return lists.slice(0,100).map(l=>({id:String(l.id),name:trim(l.name)})).filter(l=>netId.test(l.id));
     }
-    // No target user in the query. Public profile lookups cannot prove a session.
-    await m._curl('https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?format=json&platform=yqq.json');
-    const a=parseJSON(m.raw).data;
-    user=String(a?.creator?.uin||a?.uin||'');
-    if(!user||user!==qqNumber(sess))fail('UNVERIFIED',422);
+    // GetLoginUserInfo requires an authenticated session. Never treat a public
+    // lookup of the user's own number as proof that the account is connected.
+    const uid=qqNumber(sess);
+    const comm={ct:23,cv:0,format:'json',uin:uid,
+      authst:sess.match(/(?:^|;\s*)(?:qqmusic_key|qm_keyst)=([^;]+)/)?.[1],
+      tmeLoginType:Number(sess.match(/(?:^|;\s*)tmeLoginType=(\d+)/)?.[1]||0)};
+    const cgi=async(module,method,param)=>{
+      const r=await transport(new URL('https://u.y.qq.com/cgi-bin/musicu.fcg'),{
+        method:'POST',signal,redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json',Referer:'https://y.qq.com/',Cookie:sess},
+        body:JSON.stringify({comm,req_0:{module,method,param}})});
+      if(!r.ok){await r.body?.cancel();fail(r.status===429?'LIMIT':'UPSTREAM',r.status===429?429:502)}
+      const d=parseJSON(await small(r));
+      if(d?.code!==0||d.req_0?.code!==0||!d.req_0.data||Number(d.req_0.data.code||0)!==0)fail('UNVERIFIED',422);
+      return d.req_0.data;
+    };
+    let profile;
+    try{profile=await cgi('music.UserInfo.userInfoServer','GetLoginUserInfo',{})}
+    catch(e){if(!['FORMAT','UNVERIFIED'].includes(e.issue))throw e}
+    const actual=profile?.musicid||profile?.musicId||profile?.uin||profile?.userInfo?.uin||profile?.userInfo?.musicid;
+    if(actual&&String(actual)!==uid)fail('UNVERIFIED',422);
+    if(!actual){
+      // Fallback for web sessions from v1.0. No target user in the URL.
+      await m._curl('https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?format=json&platform=yqq.json');
+      const web=parseJSON(m.raw).data;
+      if(!uid||String(web?.creator?.uin||web?.uin||'')!==uid)fail('UNVERIFIED',422);
+      if(type==='mine'){
+        const rows=[...(web.mydiss?.list||[]),...(web.mylike?.list||[])];
+        const valid=rows.map(l=>({id:String(l.dissid||l.tid||''),name:trim(l.title||l.dissname)})).filter(l=>netId.test(l.id));
+        if(valid.length)return valid.slice(0,100);
+      }
+    }
     if(type==='check')return {verified:true};
-    const lists=[...(a.mydiss?.list||[]),...(a.mylike?.list||[])];
+    const a=await cgi('music.musicasset.PlaylistBaseRead','GetPlaylistByUin',{uin:uid});
+    const lists=(Array.isArray(a.v_playlist)?a.v_playlist:[]).filter(l=>l&&!l.invalid)
+      .map(l=>({id:String(l.tid||l.id||l.dissid||''),name:trim(l.title||l.dissname||l.name||l.dirName)})).filter(l=>netId.test(l.id));
     if(!lists.length)fail('NO_LIST',422);
-    return lists.map(l=>({id:String(l.dissid||l.tid||''),name:trim(l.title||l.dissname)})).filter(l=>netId.test(l.id));
+    return lists.slice(0,100);
   }
   if(['search','details','playlist'].includes(type)){
     m.format(false);
